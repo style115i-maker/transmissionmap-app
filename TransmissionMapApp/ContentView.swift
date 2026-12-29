@@ -69,7 +69,7 @@ struct TransmissionMapView: UIViewRepresentable {
             return MKPolyline(coordinates: coords, count: coords.count)
         }
         guard !lines.isEmpty else { return nil }
-        let overlay = LineOverlay(polylines: lines)
+        let overlay = LineOverlay( lines)
         overlay.classKey = vc.key
         overlay.cable = cable
         overlay.dimmed = dimmed
