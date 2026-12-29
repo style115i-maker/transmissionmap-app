@@ -1,0 +1,68 @@
+name: Build and upload to TestFlight
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode 26
+        run: |
+          LATEST=$(ls /Applications | grep -E '^Xcode_26' | sort -V | tail -1)
+          echo "Using $LATEST"
+          sudo xcode-select -s "/Applications/$LATEST/Contents/Developer"
+          xcodebuild -version
+          xcodebuild -showsdks || true
+
+      - name: Write App Store Connect API key
+        run: |
+          mkdir -p ~/private_keys
+          cat > ~/private_keys/AuthKey_${{ secrets.ASC_KEY_ID }}.p8 <<'EOF'
+          ${{ secrets.ASC_API_KEY_P8 }}
+          EOF
+          tr -d '\r' < ~/private_keys/AuthKey_${{ secrets.ASC_KEY_ID }}.p8 > ~/private_keys/key.tmp
+          mv ~/private_keys/key.tmp ~/private_keys/AuthKey_${{ secrets.ASC_KEY_ID }}.p8
+          echo "key file: $(wc -l < ~/private_keys/AuthKey_${{ secrets.ASC_KEY_ID }}.p8) lines, $(wc -c < ~/private_keys/AuthKey_${{ secrets.ASC_KEY_ID }}.p8) bytes"
+          head -1 ~/private_keys/AuthKey_${{ secrets.ASC_KEY_ID }}.p8
+          tail -1 ~/private_keys/AuthKey_${{ secrets.ASC_KEY_ID }}.p8
+
+      - name: Archive
+        run: |
+          xcodebuild archive \
+            -project TransmissionMapApp.xcodeproj \
+            -scheme TransmissionMapApp \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$PWD/build/TransmissionMapApp.xcarchive" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath ~/private_keys/AuthKey_${{ secrets.ASC_KEY_ID }}.p8 \
+            -authenticationKeyID ${{ secrets.ASC_KEY_ID }} \
+            -authenticationKeyIssuerID ${{ secrets.ASC_ISSUER_ID }} \
+            DEVELOPMENT_TEAM=326APGCU78 \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Export IPA
+        run: |
+          xcodebuild -exportArchive \
+            -archivePath "$PWD/build/TransmissionMapApp.xcarchive" \
+            -exportPath "$PWD/build/export" \
+            -exportOptionsPlist ExportOptions.plist \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath ~/private_keys/AuthKey_${{ secrets.ASC_KEY_ID }}.p8 \
+            -authenticationKeyID ${{ secrets.ASC_KEY_ID }} \
+            -authenticationKeyIssuerID ${{ secrets.ASC_ISSUER_ID }}
+
+      - name: Upload to App Store Connect
+        run: |
+          set -o pipefail
+          xcrun altool --upload-app \
+            -f build/export/*.ipa \
+            -t ios \
+            --apiKey ${{ secrets.ASC_KEY_ID }} \
+            --apiIssuer ${{ secrets.ASC_ISSUER_ID }} 2>&1 | tee upload-log.txt
+          grep -q "UPLOAD SUCCEEDED" upload-log.txt
