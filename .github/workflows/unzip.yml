@@ -9,7 +9,8 @@ jobs:
       - uses: actions/checkout@v4
       - run: |
           unzip -o transmission-map-app-ios.zip
-          rm -rf __MACOSX transmission-map-app-ios.zip .github/workflows/unzip.yml
+          mv .github/workflows/build.yml build-workflow.yml
+          rm -rf __MACOSX transmission-map-app-ios.zip
           git config user.name github-actions
           git config user.email github-actions@github.com
           git add -A
